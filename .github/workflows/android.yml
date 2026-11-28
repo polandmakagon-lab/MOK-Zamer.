@@ -99,7 +99,7 @@ jobs:
           test "$booted" = 1
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          app=ru.mok.zamer.visits.routes
+          app=ru.mok.zamer.visits.calls
           activity="$app/ru.mok.zamer.VisitsActivity"
           apk=app/build/outputs/apk/debug/app-debug.apk
           adb install "$apk"

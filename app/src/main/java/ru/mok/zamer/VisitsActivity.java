@@ -43,6 +43,7 @@ public class VisitsActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private JSONObject selected;
     private String pendingAlias="", page="";
+    private Button callButton;
     private int screenVersion;
     private boolean refreshing;
     private final Runnable tick=new Runnable(){public void run(){if(!page.equals("login"))checkWorkLocation();if(page.equals("queue"))refresh(false);handler.postDelayed(this,20000);}};
@@ -54,6 +55,7 @@ public class VisitsActivity extends Activity {
     }
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
     private void screen(String name,String title){
+        callButton=null;
         locationStatus=null;
         loadingAssignments=null;
         page=name;screenVersion++;refreshing=false;
@@ -74,6 +76,7 @@ public class VisitsActivity extends Activity {
                 runOnUiThread(()->{if(!isDestroyed() && screenVersion==generation){try{done.done(res);}catch(Exception e){note("Ошибка данных ответа");}}});
             }catch(Exception e){runOnUiThread(()->{
                 if(isDestroyed()||screenVersion!=generation)return;refreshing=false;
+                if (action.equals("worker/call") && callButton != null) callButton.setEnabled(true);
                 if(e instanceof VisitsApi.Failure && ((VisitsApi.Failure)e).status==401 && !action.endsWith("/login")){
                     if(WorkLocation.running)WorkLocation.stop(this);
                     prefs.edit().remove("token").apply();login();
@@ -290,7 +293,7 @@ public class VisitsActivity extends Activity {
             for(int i=0;i<jobs.length();i++){
                 JSONObject job=jobs.getJSONObject(i);String meters=job.isNull("meters")?"":String.format(Locale.forLanguageTag("ru")," · %.1f км",job.getDouble("meters")/1000);
                 String st=!job.isNull("started")?"Замер начат":!job.isNull("appointment")?stamp(job.getLong("appointment")):"Позвонить";
-                button(job.getString("address")+meters+"\n"+job.getString("name")+" · "+st,()->{details(job);if(job.isNull("appointment"))call(job);});
+                button(job.getString("address")+meters+"\n"+job.getString("name")+" · "+st,()->details(job));
             }
             showQueueActions();
         });
@@ -303,7 +306,7 @@ public class VisitsActivity extends Activity {
         styleActionButton(button("Проложить маршрут", () -> openRoute(job)), true);
         if(!job.isNull("appointment"))label("Встреча · "+stamp(job.optLong("appointment")));
         if(!job.isNull("started"))label("Замер начат · "+stamp(job.optLong("started")));
-        button("Позвонить клиенту",()->call(job));
+        callButton = button("Позвонить клиенту", () -> call(job));
         if(job.isNull("started"))button(job.isNull("appointment")?"Назначить встречу":"Изменить время встречи",()->schedule(job));
         if(!job.isNull("appointment"))button(job.isNull("started")?"Начать замер":"Открыть замер",()->startJob(job));
         button("К очереди",this::queue);
@@ -330,7 +333,16 @@ public class VisitsActivity extends Activity {
     }
 
     private void call(JSONObject job){
-        request("worker/call",VisitsApi.obj("id",job.optString("id")),r->{
+        callButton.setEnabled(false);
+        note("Отправляем запрос на звонок…");
+        JSONObject data = VisitsApi.obj("id", job.optString("id"), "request_id", UUID.randomUUID().toString());
+        request("worker/call",data,r->{
+            callButton.setEnabled(true);
+            if ("callback".equals(r.optString("mode"))) {
+                note("Ответьте на входящий звонок от МОК. АТС соединит вас с клиентом.");
+                return;
+            }
+            note("");
             String alias=r.getString("dial");
             if(!alias.matches("\\+[1-9][0-9]{6,14}")){note("Сервер не выдал номер АТС");return;}
             pendingAlias=alias;
